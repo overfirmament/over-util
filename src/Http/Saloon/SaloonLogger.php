@@ -294,7 +294,7 @@ final class SaloonLogger
         }
 
         return array_any(['json', 'text/', 'xml', 'javascript', 'x-www-form-urlencoded', 'graphql'],
-            fn($needle) => str_contains($mime, $needle));
+            fn ($needle) => str_contains($mime, $needle));
 
     }
 
@@ -505,8 +505,8 @@ final class SaloonLogger
             return [];
         }
 
-        return array_filter($value, static fn(mixed $item): bool => is_string($item) && $item !== '')
-                |> (fn($x) => array_map(static fn(mixed $item): string => (string) $item, $x))
+        return array_filter($value, static fn (mixed $item): bool => is_string($item) && $item !== '')
+                |> (fn ($x) => array_map(static fn (mixed $item): string => (string) $item, $x))
                 |> array_values(...);
     }
 
