@@ -4,8 +4,12 @@ namespace Overfirmament\OverUtils\ToolBox;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\NetworkException;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use Illuminate\Support\Str;
 use Overfirmament\OverUtils\Support\TraceContext;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -41,6 +45,11 @@ class AlarmUtil
 
     protected string $prefix = '';
 
+    /**
+     * @var Client|null 复用连接池与 TLS 会话的共享客户端
+     */
+    protected static ?Client $client = null;
+
     public static function init(?string $robotName = null): static
     {
         $instance = new static;
@@ -58,6 +67,69 @@ class AlarmUtil
         $instance->traceId = TraceContext::resolve();
 
         return $instance;
+    }
+
+    /**
+     * 复用共享 Client：连接池与 TLS 会话可跨请求复用，省去重复握手。
+     * 本类无 per-request 状态，多个实例共享同一 Client 是安全的。
+     */
+    protected function client(): Client
+    {
+        return static::$client ??= new Client([
+            'handler' => static::handlerStack(),
+            'timeout' => 5,
+            'connect_timeout' => 2,
+            'http_errors' => true,
+        ]);
+    }
+
+    /**
+     * @param  callable|null  $handler  测试用：替换底层 handler
+     */
+    protected static function handlerStack(?callable $handler = null): callable
+    {
+        $stack = HandlerStack::create($handler);
+        $stack->push(Middleware::retry(
+            static fn (int $retries, RequestInterface $request, ?ResponseInterface $response, ?\Throwable $exception): bool => static::shouldRetry($retries, $response, $exception),
+            static fn (int $retries): int => static::retryDelay($retries),
+        ), 'retry');
+
+        return $stack;
+    }
+
+    /**
+     * 重试退避：100ms、200ms
+     */
+    protected static function retryDelay(int $retries): int
+    {
+        return (int) (100 * 2 ** ($retries - 1));
+    }
+
+    /**
+     * 最多重试 2 次（共 3 次尝试）。
+     */
+    protected static function shouldRetry(int $retries, ?ResponseInterface $response, ?\Throwable $exception): bool
+    {
+        if ($retries >= 2) {
+            return false;
+        }
+
+        // 连接失败、DNS、连接超时、传输超时；NetworkException 已覆盖
+        // Guzzle 8 拆出的 NetworkTimeoutException 与 ConnectTimeoutException。
+        if ($exception instanceof NetworkException) {
+            return true;
+        }
+
+        // 只重试 5xx；4xx 与业务 errcode 保持原语义，不重试。
+        return $response !== null && $response->getStatusCode() >= 500;
+    }
+
+    /**
+     * 重置共享 Client（测试隔离 / 长驻进程内刷新连接池）
+     */
+    public static function clearClient(): void
+    {
+        static::$client = null;
     }
 
     /**
@@ -137,13 +209,7 @@ class AlarmUtil
         $separator = str_contains($this->url, '?') ? '&' : '?';
         $url = $this->url.$separator.http_build_query(['key' => $this->key]);
 
-        $client = new Client([
-            'timeout' => 5,
-            'connect_timeout' => 2,
-            'http_errors' => true,
-        ]);
-
-        $response = $client->post($url, [
+        $response = $this->client()->post($url, [
             'json' => $body,
             'headers' => ['Accept' => 'application/json'],
         ]);

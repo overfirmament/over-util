@@ -339,6 +339,15 @@ AlarmUtil::init()
     ->text('告警', '订单同步失败');
 ```
 
+同一进程内共用同一个 HTTP 客户端，连接池与 TLS 会话可跨请求复用，避免每次报警重复握手。
+遇到连接失败、超时或 5xx 会自动重试 2 次（退避 100ms、200ms），业务 `errcode != 0` 不重试。
+
+长驻进程（队列 worker、Swoole 等）需要刷新连接池时：
+
+```php
+AlarmUtil::clearClient();
+```
+
 ## 常用命令
 
 ```bash
