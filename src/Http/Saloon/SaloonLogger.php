@@ -293,13 +293,9 @@ final class SaloonLogger
             return true;
         }
 
-        foreach (['json', 'text/', 'xml', 'javascript', 'x-www-form-urlencoded', 'graphql'] as $needle) {
-            if (str_contains($mime, $needle)) {
-                return true;
-            }
-        }
+        return array_any(['json', 'text/', 'xml', 'javascript', 'x-www-form-urlencoded', 'graphql'],
+            fn($needle) => str_contains($mime, $needle));
 
-        return false;
     }
 
     private static function prepareBody(mixed $value): mixed
@@ -509,10 +505,9 @@ final class SaloonLogger
             return [];
         }
 
-        return array_values(array_map(
-            static fn (mixed $item): string => (string) $item,
-            array_filter($value, static fn (mixed $item): bool => is_string($item) && $item !== '')
-        ));
+        return array_filter($value, static fn(mixed $item): bool => is_string($item) && $item !== '')
+                |> (fn($x) => array_map(static fn(mixed $item): string => (string) $item, $x))
+                |> array_values(...);
     }
 
     /**
