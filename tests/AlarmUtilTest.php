@@ -12,6 +12,8 @@ use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Overfirmament\OverUtils\ToolBox\AlarmUtil;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Http\Client\NetworkExceptionInterface;
+use Psr\Http\Message\RequestInterface;
 
 class AlarmUtilTest extends TestCase
 {
@@ -99,6 +101,26 @@ class AlarmUtilTest extends TestCase
         $this->assertSame(0, $mock->count());
     }
 
+    /**
+     * Guzzle 7 没有 NetworkException 类，只有实现 PSR-18 接口的 ConnectException。
+     * 用非 Guzzle 的 PSR-18 网络异常锁定这条兼容路径。
+     */
+    #[Test]
+    public function it_retries_any_psr_network_exception(): void
+    {
+        $mock = new MockHandler([
+            new FakePsrNetworkException('network unreachable', new Request('POST', 'https://example.test')),
+            new Response(200, [], '{"errcode":0}'),
+        ]);
+        TestingAlarmUtil::$mock = $mock;
+
+        $response = TestingAlarmUtil::init()->text('标题', '内容');
+
+        $this->assertNotFalse($response);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(0, $mock->count());
+    }
+
     #[Test]
     public function it_does_not_retry_client_errors(): void
     {
@@ -147,6 +169,22 @@ class AlarmUtilTest extends TestCase
             $this->assertStringContainsString('invalid webhook url', $exception->getMessage());
             $this->assertSame(0, $mock->count(), '业务错误码不应重试');
         }
+    }
+}
+
+/**
+ * 非 Guzzle 的 PSR-18 网络异常：验证 shouldRetry() 依赖接口而非具体类。
+ */
+class FakePsrNetworkException extends \RuntimeException implements NetworkExceptionInterface
+{
+    public function __construct(string $message, private readonly RequestInterface $request)
+    {
+        parent::__construct($message);
+    }
+
+    public function getRequest(): RequestInterface
+    {
+        return $this->request;
     }
 }
 

@@ -15,9 +15,11 @@
         "ext-mbstring": "*",
         "ext-sockets": "*",
         "ext-zlib": "*",
+        "guzzlehttp/guzzle": "^7.8.2 || ^8.0",
         "laravel/framework": "^13.0",
         "monolog/monolog": "^3.4",
         "php-amqplib/php-amqplib": "^3.7",
+        "psr/http-client": "^1.0",
         "saloonphp/laravel-plugin": "^4.0",
         "saloonphp/saloon": "^4.0",
         "spatie/laravel-data": "^4.18"

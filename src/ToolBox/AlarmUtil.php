@@ -4,11 +4,11 @@ namespace Overfirmament\OverUtils\ToolBox;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Exception\NetworkException;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use Illuminate\Support\Str;
 use Overfirmament\OverUtils\Support\TraceContext;
+use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -114,9 +114,10 @@ class AlarmUtil
             return false;
         }
 
-        // 连接失败、DNS、连接超时、传输超时；NetworkException 已覆盖
-        // Guzzle 8 拆出的 NetworkTimeoutException 与 ConnectTimeoutException。
-        if ($exception instanceof NetworkException) {
+        // 连接失败、DNS、连接超时、传输超时都走 PSR-18 的网络异常接口：
+        // Guzzle 7 的 ConnectException 与 Guzzle 8 的 NetworkException、
+        // NetworkTimeoutException、ConnectTimeoutException 均实现该接口。
+        if ($exception instanceof NetworkExceptionInterface) {
             return true;
         }
 
