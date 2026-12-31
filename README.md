@@ -161,8 +161,9 @@ OVERUTIL_SALOON_LOG=true
 
 - 只影响 Saloon 请求，不影响 Laravel 入站请求或其他 HTTP 客户端。
 - 默认记录请求、响应两条日志；headers 默认关闭，body 自动脱敏并按 `max_body_length` 截断。
+- `saloon.logging` 与 `saloon.trace` 是两条独立链路：`OVERUTIL_SALOON_LOG=false` 只关闭日志，不影响 `trace.header` + `trace.propagate=true` 的请求头传播。
 - trace 取值顺序：请求头（`trace.header`）→ `TraceContext::resolve()`。显式请求头优先，便于单个调用指定 trace。
-- `propagate=true` 时，若请求头不存在，会把解析到的 trace 注入下游请求；已存在则不覆盖。
+- `propagate=true` 时，若请求头不存在，会把解析到的 trace 注入下游请求；已存在则不覆盖。`propagate=false` 时不注入，但日志仍会读取 trace 作为日志上下文。
 - 队列 Job 中使用 `Context::add($field, $id)` 后，Laravel 会自动随队列传播；手动执行的 artisan 命令需要自行建立 Context。
 
 ## API 响应

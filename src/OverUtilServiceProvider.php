@@ -12,7 +12,9 @@ use Overfirmament\OverUtils\Console\Tool\MakeService;
 use Overfirmament\OverUtils\Http\Saloon\Middleware\LogSaloonFatal;
 use Overfirmament\OverUtils\Http\Saloon\Middleware\LogSaloonRequest;
 use Overfirmament\OverUtils\Http\Saloon\Middleware\LogSaloonResponse;
+use Overfirmament\OverUtils\Http\Saloon\Middleware\PropagateSaloonTrace;
 use Overfirmament\OverUtils\Http\Saloon\SaloonLogger;
+use Overfirmament\OverUtils\Http\Saloon\SaloonTrace;
 use Overfirmament\OverUtils\ToolBox\RabbitMqConnectionManager;
 use Saloon\Config as SaloonConfig;
 use Saloon\Enums\PipeOrder;
@@ -61,6 +63,7 @@ class OverUtilServiceProvider extends ServiceProvider
         ], 'over-util-rabbitmq-config');
 
         $this->registerLoggingChannels();
+        $this->registerSaloonTrace();
         $this->registerSaloonLogging();
     }
 
@@ -95,6 +98,24 @@ class OverUtilServiceProvider extends ServiceProvider
         return str_starts_with($path, '/')
             || str_starts_with($path, '\\')
             || preg_match('/^[A-Za-z]:[\\\\\\/]/', $path) === 1;
+    }
+
+    /**
+     * Register trace propagation independently from request/response logging.
+     * Saloon keeps the global pipeline in a static property, so the pipe is
+     * added by name and only once.
+     */
+    private function registerSaloonTrace(): void
+    {
+        if (! SaloonTrace::shouldPropagate()) {
+            return;
+        }
+
+        $pipeline = SaloonConfig::globalMiddleware();
+
+        if (! $this->saloonPipeExists($pipeline->getRequestPipeline(), 'overutil.saloon.trace')) {
+            $pipeline->onRequest(new PropagateSaloonTrace, 'overutil.saloon.trace', PipeOrder::FIRST);
+        }
     }
 
     /**

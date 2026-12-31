@@ -19,21 +19,19 @@ use Throwable;
 /**
  * Builds and writes Saloon request/response log records.
  *
- * The middleware only decides *when* to log; formatting, filtering, trace
- * resolution and redaction all live here so both pipelines stay consistent.
+ * The middleware only decides *when* to log; formatting, filtering and
+ * redaction all live here so both pipelines stay consistent.
  */
 final class SaloonLogger
 {
-    public const STARTED_AT_KEY = 'overutil.saloon.started_at';
+    public const string STARTED_AT_KEY = 'overutil.saloon.started_at';
 
-    public const TRACE_KEY = 'overutil.saloon.trace';
-
-    private const REDACTED = '***';
+    private const string REDACTED = '***';
 
     /**
      * @var array<int, string>
      */
-    private const LEVELS = [
+    private const array LEVELS = [
         'debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency',
     ];
 
@@ -64,10 +62,8 @@ final class SaloonLogger
     {
         $connector = $pendingRequest->getConnector()::class;
 
-        foreach (self::patterns('except_connectors') as $pattern) {
-            if (Str::is($pattern, $connector)) {
-                return false;
-            }
+        if (array_any(self::patterns('except_connectors'), fn($pattern) => Str::is($pattern, $connector))) {
+            return false;
         }
 
         $connectors = self::patterns('connectors');
@@ -76,71 +72,15 @@ final class SaloonLogger
             return true;
         }
 
-        foreach ($connectors as $pattern) {
-            if (Str::is($pattern, $connector)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($connectors, fn($pattern) => Str::is($pattern, $connector));
     }
 
     /**
-     * Record the start time and resolve/propagate the trace id once per request.
+     * Record the start time so response and fatal logs can report the duration.
      */
-    public static function prepare(PendingRequest $pendingRequest): void
+    public static function markStarted(PendingRequest $pendingRequest): void
     {
         $pendingRequest->config()->add(self::STARTED_AT_KEY, microtime(true));
-
-        $trace = self::resolveTrace($pendingRequest);
-
-        if ($trace === '') {
-            return;
-        }
-
-        $pendingRequest->config()->add(self::TRACE_KEY, $trace);
-
-        self::propagate($pendingRequest, $trace);
-    }
-
-    /**
-     * Prefer an explicit request header, then fall back to the ambient context.
-     */
-    public static function resolveTrace(PendingRequest $pendingRequest): string
-    {
-        $header = config('overutil.saloon.trace.header');
-
-        if (is_string($header) && $header !== '') {
-            $value = self::headerValue($pendingRequest->headers()->all(), $header);
-
-            if ($value !== '') {
-                return $value;
-            }
-        }
-
-        return TraceContext::resolve();
-    }
-
-    /**
-     * Inject the trace header into the outgoing request unless it is already set.
-     */
-    public static function propagate(PendingRequest $pendingRequest, string $trace): void
-    {
-        $header = config('overutil.saloon.trace.header');
-
-        if (! is_string($header) || $header === '') {
-            return;
-        }
-
-        if (! (bool) config('overutil.saloon.trace.propagate', true)) {
-            return;
-        }
-
-        if (self::headerValue($pendingRequest->headers()->all(), $header) !== '') {
-            return;
-        }
-
-        $pendingRequest->headers()->add($header, $trace);
     }
 
     public static function recordRequest(PendingRequest $pendingRequest): void
@@ -232,24 +172,13 @@ final class SaloonLogger
      */
     private static function withTrace(array $context, PendingRequest $pendingRequest): array
     {
-        $trace = self::traceFor($pendingRequest);
+        $trace = SaloonTrace::traceFor($pendingRequest);
 
         if ($trace !== '') {
             $context[TraceContext::output()] = $trace;
         }
 
         return $context;
-    }
-
-    private static function traceFor(PendingRequest $pendingRequest): string
-    {
-        $stored = $pendingRequest->config()->get(self::TRACE_KEY);
-
-        if (is_string($stored) && $stored !== '') {
-            return $stored;
-        }
-
-        return self::resolveTrace($pendingRequest);
     }
 
     private static function requestBody(PendingRequest $pendingRequest): mixed
@@ -464,26 +393,6 @@ final class SaloonLogger
         }
 
         return $url.(str_contains($url, '?') ? '&' : '?').http_build_query($query);
-    }
-
-    /**
-     * @param  array<string, mixed>  $headers
-     */
-    private static function headerValue(array $headers, string $name): string
-    {
-        foreach ($headers as $key => $value) {
-            if (strcasecmp((string) $key, $name) !== 0) {
-                continue;
-            }
-
-            if (is_array($value)) {
-                $value = reset($value);
-            }
-
-            return is_scalar($value) ? trim((string) $value) : '';
-        }
-
-        return '';
     }
 
     /**

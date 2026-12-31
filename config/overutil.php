@@ -62,6 +62,10 @@ return [
             'except_connectors' => [],
         ],
 
+        /*
+         * Outgoing request trace header handling. Independent from logging:
+         * it still applies when `logging.enabled` is false.
+         */
         'trace' => [
             // Explicit request header that overrides the ambient trace context.
             'header' => env('OVERUTIL_SALOON_TRACE_HEADER'),

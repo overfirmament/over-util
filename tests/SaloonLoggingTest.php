@@ -158,6 +158,49 @@ class SaloonLoggingTest extends TestCase
     }
 
     #[Test]
+    public function it_propagates_trace_when_logging_is_disabled(): void
+    {
+        config()->set('overutil.saloon.logging.enabled', false);
+        Context::add('trace_id', 'ctx-prop');
+        $collector = $this->captureLogs();
+
+        $pending = (new SaloonLoggingConnector)->createPendingRequest(new SaloonLoggingRequest);
+
+        $this->assertSame('ctx-prop', $pending->headers()->get('X-Request-Id'));
+
+        $this->sendRequest();
+        $this->assertCount(0, $collector->records);
+    }
+
+    #[Test]
+    public function it_does_not_inject_trace_when_propagation_is_disabled_but_still_logs_it(): void
+    {
+        config()->set('overutil.saloon.trace.propagate', false);
+        Context::add('trace_id', 'ctx-prop');
+        $collector = $this->captureLogs();
+
+        $pending = (new SaloonLoggingConnector)->createPendingRequest(new SaloonLoggingRequest);
+        $this->assertNull($pending->headers()->get('X-Request-Id'));
+
+        $this->sendRequest();
+        $this->assertSame('ctx-prop', $collector->records[0]['context']['trace_id']);
+        $this->assertSame('ctx-prop', $collector->records[1]['context']['trace_id']);
+    }
+
+    #[Test]
+    public function it_logs_the_propagated_trace_header_when_headers_are_logged(): void
+    {
+        config()->set('overutil.saloon.logging.log_headers', true);
+        Context::add('trace_id', 'ctx-prop');
+        $collector = $this->captureLogs();
+
+        $this->sendRequest();
+
+        $headers = $collector->records[0]['context']['headers'];
+        $this->assertSame('ctx-prop', $headers['X-Request-Id'] ?? null);
+    }
+
+    #[Test]
     public function it_filters_connectors_with_allow_and_deny_lists(): void
     {
         $collector = $this->captureLogs();
@@ -299,6 +342,36 @@ class SaloonLoggingTest extends TestCase
         );
 
         $this->assertSame(1, count(array_filter($names, static fn (?string $name): bool => $name === 'overutil.saloon.request')));
+        $this->assertSame(1, count(array_filter($names, static fn (?string $name): bool => $name === 'overutil.saloon.trace')));
+    }
+
+    #[Test]
+    public function it_registers_trace_independently_from_logging(): void
+    {
+        config()->set('overutil.saloon.logging.enabled', false);
+        $this->removeSaloonPipes();
+
+        $provider = new OverUtilServiceProvider($this->app);
+        $provider->boot();
+
+        $pipeline = SaloonConfig::globalMiddleware();
+        $requestNames = array_map(
+            static fn (object $pipe): ?string => $pipe->name,
+            $pipeline->getRequestPipeline()->getPipes()
+        );
+        $responseNames = array_map(
+            static fn (object $pipe): ?string => $pipe->name,
+            $pipeline->getResponsePipeline()->getPipes()
+        );
+        $fatalNames = array_map(
+            static fn (object $pipe): ?string => $pipe->name,
+            $pipeline->getFatalPipeline()->getPipes()
+        );
+
+        $this->assertContains('overutil.saloon.trace', $requestNames);
+        $this->assertNotContains('overutil.saloon.request', $requestNames);
+        $this->assertNotContains('overutil.saloon.response', $responseNames);
+        $this->assertNotContains('overutil.saloon.fatal', $fatalNames);
     }
 
     /**

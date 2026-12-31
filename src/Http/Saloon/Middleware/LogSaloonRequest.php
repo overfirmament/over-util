@@ -15,9 +15,9 @@ final class LogSaloonRequest implements RequestMiddleware
             return;
         }
 
-        // Start time, trace resolution and downstream propagation must run even
-        // when request logging itself is disabled.
-        SaloonLogger::prepare($pendingRequest);
+        // The start time must be recorded even when request logging is disabled
+        // so the response and fatal logs can still report the duration.
+        SaloonLogger::markStarted($pendingRequest);
 
         if (! SaloonLogger::logRequestEnabled() || ! SaloonLogger::shouldLog($pendingRequest)) {
             return;
